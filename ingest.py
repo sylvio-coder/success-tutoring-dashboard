@@ -105,6 +105,12 @@ def location_key(name):
     return s.strip()
 
 
+def exact_key(name):
+    """Like location_key but keeps the dash: 'Success Tutoring - Belmont' (WA) and
+    'Success Tutoring – Belmont' (VIC) are two different sites in the in-house CRM."""
+    return re.sub(r"\s+", " ", str(name or "")).strip().lower()
+
+
 def parse_number(value):
     if value is None:
         return 0.0
@@ -315,19 +321,29 @@ class LocationMatcher:
                 self.master.setdefault(location_key(n), str(n).strip())
                 if regions is not None:
                     self.region.setdefault(location_key(n), str(regions[i] or "").strip().lower())
-        self.aliases = {}
+        self.aliases, self.exact = {}, {}
         for alias, target in (aliases or {}).items():
             if str(alias).strip() and str(target).strip():
                 self.aliases[alias_key(alias)] = str(target).strip()
+                crm, name = split_scope(alias)
+                if crm:
+                    self.exact[f"{crm}:{exact_key(name)}"] = str(target).strip()
+        # "crm:location_key" of names that appear in one CRM with different dashes: for
+        # these only an exact (dash-sensitive) mapping counts.
+        self.ambiguous = set()
 
     def resolve(self, raw, region="", crm=None):
         """Master name for raw, or None. A mapping saved for this CRM only
         (e.g. 'In-house: Belmont') wins. With an Australian region, 'Epping' in
         Victoria resolves to 'Epping VIC' rather than the NSW 'Epping'."""
         if crm:
-            scoped = self.aliases.get(alias_key(scoped_alias(crm, raw)))
-            if scoped:
-                return scoped
+            exact = self.exact.get(f"{crm.lower()}:{exact_key(raw)}")
+            if exact:
+                return exact
+            if f"{crm.lower()}:{location_key(raw)}" not in self.ambiguous:
+                scoped = self.aliases.get(alias_key(scoped_alias(crm, raw)))
+                if scoped:
+                    return scoped
         abbr = state_abbr(region)
         if not abbr:
             k = location_key(raw)
@@ -425,10 +441,18 @@ def combine(exports, master, aliases=None):
         if CRM_OF[e["kind"]] != "In-house":
             continue
         for _, r in e["rows"].iterrows():
-            t = inhouse.setdefault(location_key(r["name"]), {"name": r["name"], "any": 0.0})
+            t = inhouse.setdefault(exact_key(r["name"]), {"name": r["name"], "any": 0.0})
             for f in ("active", "gross", "net"):
                 t["any"] += abs(float(r.get(f, 0) or 0))
     empty_inhouse = {k: t["name"] for k, t in inhouse.items() if t["any"] == 0}
+
+    # Names that differ only by their dash within one CRM are different sites.
+    spellings = {}
+    for e in exports:
+        crm = CRM_OF[e["kind"]].lower()
+        for raw in e["rows"]["name"]:
+            spellings.setdefault(f"{crm}:{location_key(raw)}", set()).add(exact_key(raw))
+    matcher.ambiguous = {k for k, v in spellings.items() if len(v) > 1}
 
     # Hapana's members export separates same-named sites by Region, but its
     # revenue export has no Region and adds them together into one row.
@@ -500,7 +524,7 @@ def combine(exports, master, aliases=None):
             if is_excluded(raw):
                 excluded.add(raw)
                 continue
-            if crm == "In-house" and location_key(raw) in empty_inhouse:
+            if crm == "In-house" and exact_key(raw) in empty_inhouse:
                 continue
             if e["kind"] == HAPANA_REVENUE and not r.get("region") and \
                     location_key(raw) in shared:

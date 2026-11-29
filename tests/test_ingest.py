@@ -300,6 +300,62 @@ def test_same_name_in_both_crms_is_a_clash_to_resolve():
     assert mem["Success Tutoring - Belmont"] == 17
 
 
+def test_names_differing_only_by_dash_are_two_sites():
+    # The in-house CRM has "Success Tutoring - Belmont" (WA, hyphen) and
+    # "Success Tutoring – Belmont" (VIC, long dash). The saved in-house mapping for the
+    # hyphen name must not pull the long-dash row onto Belmont WA too.
+    both = xlsx([
+        ["Location Name", "Active Members", "Suspended Members", "Cancelled Members",
+         "New Members"],
+        ["Success Tutoring - Belmont", 46, 0, 0, 4],
+        ["Success Tutoring \u2013 Belmont", 5, 0, 0, 0],
+    ])
+    inhouse = ingest.read_export("members-report-2026-09-14-to-2026-09-20.xlsx", both)
+    alias = {ingest.scoped_alias("In-house", "Success Tutoring - Belmont"):
+             "Success Tutoring - Belmont WA"}
+    res = ingest.combine([inhouse], MASTER, alias)
+    assert res["errors"] == [] and res["clashes"] == []
+    mem = res["membership"].set_index("Location")["active"]
+    assert mem["Success Tutoring - Belmont WA"] == 46
+    assert mem["Success Tutoring - Belmont"] == 5           # the long-dash row: Belmont VIC
+
+    # With Hapana's Belmont too, only the long-dash in-house row clashes with it, and
+    # answering that clash doesn't move the hyphen row off Belmont WA.
+    hap = ingest.read_export("Weekly Membership.xlsx", HAPANA_MEMBERS)
+    res = ingest.combine([inhouse, hap], MASTER, alias)
+    assert [(c["crm"], c["name"]) for c in res["clashes"]] == [
+        ("In-house", "Success Tutoring \u2013 Belmont")]
+    answered = {**alias, ingest.combine_alias("Success Tutoring - Belmont"):
+                "Success Tutoring - Belmont"}
+    res = ingest.combine([inhouse, hap], MASTER, answered)
+    assert res["errors"] == [] and res["clashes"] == []
+    mem = res["membership"].set_index("Location")["active"]
+    assert mem["Success Tutoring - Belmont WA"] == 46 and mem["Success Tutoring - Belmont"] == 22
+
+    # A long-dash row with no members and no revenue is left out on its own.
+    empty = xlsx([
+        ["Location Name", "Active Members", "Suspended Members", "Cancelled Members",
+         "New Members"],
+        ["Success Tutoring - Belmont", 46, 0, 0, 4],
+        ["Success Tutoring \u2013 Belmont", 0, 0, 0, 0],
+    ])
+    res = ingest.combine([ingest.read_export("members-report-2026-09-14-to-2026-09-20.xlsx",
+                                             empty), hap], MASTER, alias)
+    assert res["clashes"] == [] and res["errors"] == []
+    mem = res["membership"].set_index("Location")["active"]
+    assert mem["Success Tutoring - Belmont WA"] == 46 and mem["Success Tutoring - Belmont"] == 17
+
+    # One spelling only: the dash still doesn't matter (old mappings keep working).
+    one = xlsx([
+        ["Location Name", "Active Members", "Suspended Members", "Cancelled Members",
+         "New Members"],
+        ["Success Tutoring \u2013 Belmont", 46, 0, 0, 4],
+    ])
+    res = ingest.combine([ingest.read_export("members-report-2026-09-14-to-2026-09-20.xlsx",
+                                             one)], MASTER, alias)
+    assert res["membership"].set_index("Location")["active"]["Success Tutoring - Belmont WA"] == 46
+
+
 def test_scoped_alias_keys():
     assert ingest.alias_key("In-house: Success Tutoring - Belmont") == "in-house:belmont"
     assert ingest.alias_key("Belmont WA") == "belmont wa"

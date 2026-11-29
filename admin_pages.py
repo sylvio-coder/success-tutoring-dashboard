@@ -129,8 +129,12 @@ def page_weekly_upload(spreadsheet, df_wm, df_rv, clear_cache):
             opts = [CHOOSE, MIGRATING, NEW] + sugg + \
                 [n for n in all_names if n not in sugg and n != c["location"]]
             c1, c2 = st.columns([2, 3])
+            dash = ""
+            if "\u2013" in c["name"] + c["other"]:     # names that differ only by the dash
+                dash = (" · this row's name uses a long dash (–)" if "\u2013" in c["name"]
+                        else " · this row's name uses a hyphen (-)")
             c1.markdown(f"**{c['crm']}: {c['name']}**  \n<span style='font-size:0.8em'>"
-                        f"clashes with {c['other']} ({c['location']})</span>",
+                        f"clashes with {c['other']} ({c['location']}){dash}</span>",
                         unsafe_allow_html=True)
             choice = c2.selectbox("Is", opts, key=f"clash_{scoped}",
                                   label_visibility="collapsed",
