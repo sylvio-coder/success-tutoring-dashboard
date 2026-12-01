@@ -276,3 +276,24 @@ def test_gross_margin_and_extra_sessions():
     assert not low["Pays less than 2×"]
     high = e.iloc[1]
     assert high["Net"] == 86 - 24 and high["Margin"] == pytest.approx(62 / 86 * 100)
+
+
+def test_weekly_students_and_margin_per_session_from_sessions_run():
+    comp = pd.DataFrame({"Week ending": pd.to_datetime(["2026-11-22"] * 3),
+                         "Location": "X", "Country": "AU", "Type": ["Group", "Group", "1:1"],
+                         "Sessions/week": [1, 2, 1], "Members": [2, 6, 2],
+                         "Weekly price": [42.0, 74.0, 90.0], "Freeze": False})
+    rev = pd.DataFrame({mc.LOC: ["X"], "Date": pd.to_datetime(["2026-11-22"]),
+                        "Total Sessions": [6], "# Active Students": [10]})
+    w = mc.weekly_totals(comp, rev)
+    m = mc.trend_measures(w).iloc[0]
+    # 16 sessions, 2 of them 1:1; 6 hubs run, 2 of them 1:1 -> 14 / 4 group students a hub
+    assert m["Students per session"] == 3.5
+    assert m["Margin per session"] == pytest.approx((708 - 6 * 37.90) / 6)   # per hub run
+    assert m["Target fill"] == 3.0                                    # 10 members
+    # CRM students far from the members: not measured; margin uses hubs needed at target
+    rev2 = rev.assign(**{"# Active Students": [30]})
+    m2 = mc.trend_measures(mc.weekly_totals(comp, rev2)).iloc[0]
+    assert pd.isna(m2["Students per session"])
+    need = 14 / 3.0 + 2
+    assert m2["Margin per session"] == pytest.approx((708 - need * 37.90) / need)

@@ -386,9 +386,12 @@ def _bucket(kind, sessions):
         else "3+"
 
 
-def weekly_totals(comp):
+def weekly_totals(comp, revenue=None):
     """One row per (week, centre): members, sessions, 1:1 sessions, total value, margin a
-    week after tutor cost at the centre's target fill, and members on each plan type."""
+    week after tutor cost at the centre's target fill, and members on each plan type.
+    With the Revenue tab: the study hubs measured that week (group sessions and hubs, only
+    where the CRM's students match the members within CHECK_GAP), the hubs used (measured,
+    else needed at the target fill) and the margin after tutor cost on those hubs."""
     if comp is None or comp.empty:
         return pd.DataFrame()
     c = comp.assign(Value=comp["Members"] * comp["Weekly price"],
@@ -404,7 +407,33 @@ def weekly_totals(comp):
     out["Margin"] = [scheduling(n, s - o, o, v, cc)["Margin a week"] for n, s, o, v, cc in
                      zip(out["Members"], out["Sessions"], out["One"], out["Value"],
                          out["Country"])]
+    runs = _runs_by_week(revenue)
+    mgs, mgh, used, mhub, tgh = [], [], [], [], []
+    for _, r in out.iterrows():
+        run = runs.get((pd.Timestamp(r["Week ending"]).normalize(), r["Location"]))
+        ok = bool(run) and run[0] > r["One"] and not (
+            run[1] and abs(r["Members"] - run[1]) / run[1] > CHECK_GAP)
+        need = (r["Sessions"] - r["One"]) / target_fill(r["Members"]) + r["One"]
+        hubs = run[0] if ok else need
+        rate = TUTOR_HOUR.get(r["Country"])
+        mgs.append(r["Sessions"] - r["One"] if ok else 0.0)
+        mgh.append(run[0] - r["One"] if ok else 0.0)
+        tgh.append((r["Sessions"] - r["One"]) / target_fill(r["Members"]) if ok else 0.0)
+        used.append(hubs)
+        mhub.append(r["Value"] - hubs * rate if rate else None)
+    out["Measured group sessions"], out["Measured group hubs"] = mgs, mgh
+    out["Hubs used"], out["Margin on hubs"] = used, mhub
+    out["Target group hubs"] = tgh          # hubs those measured sessions need at target
     return out
+
+
+def _runs_by_week(revenue):
+    """{(week ending, location): (sessions run, CRM active students)} from the Revenue tab."""
+    if revenue is None or revenue.empty or "Date" not in revenue or LOC not in revenue:
+        return {}
+    d = pd.to_datetime(revenue["Date"]).dt.normalize()
+    return {(w, loc): (float(s), float(a)) for w, loc, s, a in
+            zip(d, revenue[LOC], revenue["Total Sessions"], revenue["# Active Students"])}
 
 
 def trend_measures(t):
@@ -416,6 +445,13 @@ def trend_measures(t):
                         "Revenue per session": t["Value"] / t["Sessions"].where(
                             t["Sessions"] > 0),
                         "Margin per member a week": t["Margin"] / n}, index=t.index)
+    if "Measured group hubs" in t:
+        h = t["Measured group hubs"].where(t["Measured group hubs"] > 0)
+        out["Students per session"] = t["Measured group sessions"] / h
+        used = t["Hubs used"].where(t["Hubs used"] > 0)
+        out["Margin per session"] = t["Margin on hubs"] / used        # per study hub run
+        out["Target fill"] = t["Measured group sessions"] / \
+            t["Target group hubs"].where(t["Target group hubs"] > 0)
     for k in MIX:
         out[k] = t[k] / n * 100
     return out
