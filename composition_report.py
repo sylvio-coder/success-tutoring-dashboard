@@ -75,6 +75,15 @@ HOW = f"""
   out prices from the totals. The dashed typical-centre line is the median of the other
   centres in the country, shown in weeks with at least 5 of them, and not for
   centres trading 12 months or less.
+- **Students per session** (trends) = group sessions booked ÷ group study hubs run that week
+  (CRM sessions run, 1:1 left out), only where the CRM's students match the members within
+  20%. Dashed amber line: the target fill for the centre's size.
+- **Margin per session** (trends) = fees a week ÷ study hubs a week − tutor cost an hour: what
+  each study hub run earns after its tutor. Uses the hubs run where measured, else the hubs
+  needed at the target fill. AU only for now.
+- **Typical line** (centre trends): the median of similar centres in the same country, within
+  ±40% of the centre's members that week and trading over 12 months, shown only with at least
+  5 of them; otherwise "not enough similar centres".
 - **Margin per member a week** = (total value − hubs needed × tutor cost an hour) ÷ members,
   with hubs needed = group sessions ÷ the target fill for the centre's size, plus 1:1
   sessions. Tutor cost: AU $37.90 an hour ($33.85 + 12% super); other countries to come.
@@ -325,8 +334,15 @@ def price_frequency_chart(t, med, country, title, highlight=None, ideal=None, ke
 # ── Trends ────────────────────────────────────────────────────────────────────
 SPANS = {"Last 12 weeks": 12, "Last 26 weeks": 26, "Last 52 weeks": 52, "All uploads": None}
 TRENDS = [("Members", "{:,.0f}", ""), ("Total sessions/week", "{:,.0f}", ""),
-          ("Sessions per member", "{:.2f}", ""), ("ARPM", "${:,.2f}", "$"),
-          ("Revenue per session", "${:,.2f}", "$"), ("Margin per member a week", "${:,.2f}", "$")]
+          ("Sessions per member", "{:.2f}", ""), ("Students per session", "{:.1f}", ""),
+          ("ARPM", "${:,.2f}", "$"), ("Revenue per session", "${:,.2f}", "$"),
+          ("Margin per session", "${:,.2f}", "$"),
+          ("Margin per member a week", "${:,.2f}", "$")]
+EMPTY_TREND = {"Students per session": "no sessions-run data for these weeks (or the CRM's "
+                                        "students don't match the members).",
+               "Margin per session": "no tutor rate set for this country yet.",
+               "Margin per member a week": "no tutor rate set for this country yet."}
+SIMILAR = 0.40       # typical line: centres within +/-40% of this centre's members that week
 MIX_COLOURS = {"1×": "#8fcfcf", "2×": "#1f9a9a", "3+": "#1f3b57", "1:1": "#e0a100"}
 
 
@@ -360,7 +376,8 @@ def _weeks(comp, span_key):
     return weeks[-n:] if n else weeks
 
 
-def trend_charts(series, weeks, typical=None, periods=(), cur="", note=None, key="t"):
+def trend_charts(series, weeks, typical=None, periods=(), cur="", note=None, key="t",
+                 target=None):
     """Six small trend charts and the plan mix. series / typical: measures (trend_measures)
     indexed by week ending; weeks with no upload are left as gaps."""
     import plotly.graph_objects as go
@@ -385,14 +402,24 @@ def trend_charts(series, weeks, typical=None, periods=(), cur="", note=None, key
     cols = st.columns(3)
     for i, (name, fmt, prefix) in enumerate(TRENDS):
         fig = go.Figure()
-        if ty is not None and ty[name].notna().any():
+        if name not in s or not s[name].notna().any():
+            with cols[i % 3]:
+                st.caption(f"**{name}**: {EMPTY_TREND.get(name, 'no data.')}")
+            continue
+        ref = None
+        if name == "Students per session" and target is not None:
+            ref = target.reindex(weeks)
+            fig.add_scatter(x=weeks, y=ref, mode="lines", name="Target fill",
+                            line=dict(color="#e0a100", dash="dash", width=1.5))
+        elif ty is not None and name in ty and ty[name].notna().any():
+            ref = ty[name]
             fig.add_scatter(x=weeks, y=ty[name], mode="lines", name="Typical centre",
                             line=dict(color="#8a9a9f", dash="dash", width=1.5),
                             connectgaps=False)
         fig.add_scatter(x=weeks, y=s[name], mode="lines+markers", name="This view",
                         line=dict(color="#1f9a9a", width=2.5), marker=dict(size=5),
                         connectgaps=False)
-        vals = pd.concat([s[name], ty[name] if ty is not None else pd.Series(dtype=float)])
+        vals = pd.concat([s[name], ref if ref is not None else pd.Series(dtype=float)])
         vals = vals.dropna()
         if len(vals):                                   # at least ±10%, so small wobbles
             mid, half = (vals.max() + vals.min()) / 2, (vals.max() - vals.min()) / 2
@@ -402,11 +429,8 @@ def trend_charts(series, weeks, typical=None, periods=(), cur="", note=None, key
         last = s[name].dropna()
         title = f"{name}" + (f" · {fmt.format(last.iloc[-1])}" if len(last) else "")
         with cols[i % 3]:
-            if name == "Margin per member a week" and not s[name].notna().any():
-                st.caption(f"**{name}**: no tutor rate set for this country yet.")
-            else:
-                st.plotly_chart(frame(fig, title, prefix), width="stretch",
-                                key=f"trend_{key}_{name}")
+            st.plotly_chart(frame(fig, title, prefix), width="stretch",
+                            key=f"trend_{key}_{name}")
     # Plan mix: the first week shown, the latest week and the ideal mix, as pies.
     have = s[mc.MIX].dropna(how="all")
     have = have[have.sum(axis=1) > 0]
@@ -534,18 +558,22 @@ def _group(comp, week, vl, table, allowed, holidays=None, state_of=None, revenue
                    "strongest position: members come less often and each session earns more.")
         price_frequency_chart(c, country_medians(full, chart_country, allowed),
                               chart_country, None)
-        w = mc.weekly_totals(comp)
+        w = mc.weekly_totals(comp, revenue)
         w = w[(w["Country"] == chart_country) &
               (w["Location"].isin(allowed) if allowed is not None else True)]
         if not w.empty:
             st.markdown(f"**Group trends · {chart_country}**" +
                         ("" if allowed is None else " · your centres"))
             _trend_controls("comp_trend_g")
-            cols = ["Members", "Sessions", "One", "Value"] + mc.MIX
+            cols = ["Members", "Sessions", "One", "Value", "Measured group sessions",
+                    "Measured group hubs", "Hubs used", "Target group hubs"] + mc.MIX
             g = w.groupby("Week ending")[cols].sum()
-            g["Margin"] = w.groupby("Week ending")["Margin"].sum(min_count=1)
+            for c in ("Margin", "Margin on hubs"):
+                g[c] = pd.to_numeric(w[c], errors="coerce").groupby(w["Week ending"]).sum(
+                    min_count=1)
             locs = sorted(w["Location"].unique())
-            trend_charts(mc.trend_measures(g), _weeks(comp, "comp_trend_g"),
+            gm = mc.trend_measures(g)
+            trend_charts(gm, _weeks(comp, "comp_trend_g"), target=gm["Target fill"],
                          periods=holiday_periods(holidays, _state(vl, locs, state_of)),
                          cur=mc.CURRENCY.get(chart_country, ""),
                          note=f"All {len(locs)} centres added together; prices worked out "
@@ -737,9 +765,9 @@ def _money_section(plans, rrp, ideal, row, week, vl, table, allowed, revenue, r=
                           key="pf_centre")
 
 
-def _centre_trends(comp, vl, loc, pick, country, allowed, holidays, state_of):
+def _centre_trends(comp, vl, loc, pick, country, allowed, holidays, state_of, revenue=None):
     import pnl_share
-    w = mc.weekly_totals(comp)
+    w = mc.weekly_totals(comp, revenue)
     w = w[w["Country"] == country]
     mine = w[w["Location"] == loc].set_index("Week ending")
     if mine.empty:
@@ -755,17 +783,36 @@ def _centre_trends(comp, vl, loc, pick, country, allowed, holidays, state_of):
         note = (f"No typical-centre line: {pick} has been trading {months} months "
                 f"({pnl_share.NEW_MONTHS} or less).")
     else:
-        others = w[(w["Location"] != loc) & (w["Members"] > 0)]
+        # Comparison set: other centres in the country, of a similar size that week
+        # (within ±40% of this centre's members), trading more than 12 months.
+        size = mine["Members"].rename("Mine")
+        others = w[(w["Location"] != loc) & (w["Members"] > 0)].join(size, on="Week ending")
+        others = others[(others["Members"] - others["Mine"]).abs() <= SIMILAR * others["Mine"]]
+        if len(others):
+            old = {l_: pnl_share.months_trading(vl, l_, latest) for l_ in others["Location"]}
+            others = others[[old[l_] is None or old[l_] > pnl_share.NEW_MONTHS
+                             for l_ in others["Location"]]]
         if len(others):
             m = mc.trend_measures(others).assign(**{"Week ending": others["Week ending"]})
             count = m.groupby("Week ending")["Members"].count()
             typical = m.groupby("Week ending").median(numeric_only=True)
             typical = typical[count.reindex(typical.index) >= MIN_FOR_MEDIAN]
-            note = (f"Dashed line: the typical (median) {country} centre, shown in weeks with "
-                    f"at least {MIN_FOR_MEDIAN} other centres.")
-    trend_charts(mc.trend_measures(mine), weeks, typical,
+        if typical is not None and len(typical):
+            note = (f"Dashed grey line: the typical (median) similar {country} centre (within "
+                    f"±{SIMILAR:.0%} of {pick}'s members, trading over 12 months), shown in "
+                    f"weeks with at least {MIN_FOR_MEDIAN} such centres. Dashed amber line on "
+                    "students per session: the target fill for the centre's size.")
+        else:
+            typical = None
+            note = (f"Not enough similar {country} centres (at least {MIN_FOR_MEDIAN} within "
+                    f"±{SIMILAR:.0%} of {pick}'s members, trading over 12 months) for a typical "
+                    "line. Dashed amber line on students per session: the target fill for the "
+                    "centre's size.")
+    tm = mc.trend_measures(mine)
+    trend_charts(tm, weeks, typical,
                  holiday_periods(holidays, _state(vl, [loc], state_of)),
-                 mc.CURRENCY.get(country, ""), note, key="c")
+                 mc.CURRENCY.get(country, ""), note, key="c",
+                 target=mine["Members"].map(mc.target_fill))
 
 
 def _centre(comp, week, vl, table, allowed, holidays=None, state_of=None, revenue=None):
@@ -825,7 +872,7 @@ def _centre(comp, week, vl, table, allowed, holidays=None, state_of=None, revenu
           + "Fees only, before tutor cost. See 'Where the money is' for the best achievable "
             "after tutor cost.</div>")
     _money_section(plans, rrp, ideal, row, week, vl, table, allowed, revenue, money, check)
-    _centre_trends(comp, vl, loc, pick, row["Country"], allowed, holidays, state_of)
+    _centre_trends(comp, vl, loc, pick, row["Country"], allowed, holidays, state_of, revenue)
 
 
 def report_composition(df_comp, vl, df_rrp, allowed=None, holidays=None, state_of=None,

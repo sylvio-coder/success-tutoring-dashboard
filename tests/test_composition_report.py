@@ -112,7 +112,11 @@ def test_centre_tables():
     assert "own average price" in html
     assert not at.dataframe                                           # tables, then trends
     keys = [c.key for c in at.get("plotly_chart")]
-    assert "trend_c_Members" in keys and len(keys) == 1 + 6 + 3        # chart, trends, pies
+    assert "trend_c_Members" in keys and len(keys) == 1 + 7 + 3        # chart, trends, pies
+    assert "trend_c_Margin per session" in keys                        # 8th: no sessions run
+    caps = " ".join(c.value for c in at.caption)
+    assert "**Students per session**: no sessions-run data" in caps
+    assert "Not enough similar AU centres" in caps
     money = at.get("plotly_chart")[0].proto.spec                       # today -> theoretical
     assert "theoretical" in money and "Theoretical" in money and "Achievable" not in money
     assert "Today vs theoretical" in html and "Price" in html
