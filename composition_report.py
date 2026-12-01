@@ -477,15 +477,15 @@ def _state(vl, locs, state_of):
 
 
 GROUP_VIEWS = {
-    "Summary": ["Centre", "Country", "Members", "ARPM", "% of RRP", "Students per hub",
+    "Summary": ["Centre", "Country", "Members", "ARPM", "% of RRP", "Students per session",
                 "Extra hubs a week", "Margin per member a week"],
     "Pricing": ["Centre", "Country", "Members", "ARPM", "Revenue per session", "% of RRP",
                 "Members on 4×+", "ARPM vs country median", "RRP used"],
     "Scheduling": ["Centre", "Country", "Members", "Total sessions/week",
                    "Sessions per member", "Target fill", "Hubs needed a week",
-                   "Hubs run a week", "Students per hub", "Extra hubs a week", "Check"],
-    "Margin": ["Centre", "Country", "Members", "Revenue per session", "Tutor cost %",
-               "Margin per member a week"],
+                   "Hubs run a week", "Students per session", "Extra hubs a week", "Check"],
+    "Margin": ["Centre", "Country", "Members", "Revenue per session", "Students per session",
+               "Tutor cost %", "Margin per session", "Margin per member a week"],
 }
 
 
@@ -514,6 +514,10 @@ def _group(comp, week, vl, table, allowed, holidays=None, state_of=None, revenue
                                 subset=[c for c in ["% of RRP"] if c in show.columns]),
                  hide_index=True, width="stretch", key="comp_group",
                  column_config={"ARPM": money(), "Revenue per session": money(),
+                                "Margin per session": st.column_config.NumberColumn(
+                                    format="$%.2f", help="What each study hub run earns after "
+                                    "its tutor: fees a week ÷ hubs a week − tutor cost an "
+                                    "hour (hubs run where measured, else hubs needed)"),
                                 "Margin per member a week": money(),
                                 "Total sessions/week": st.column_config.NumberColumn(
                                     format="%d"),
@@ -528,7 +532,7 @@ def _group(comp, week, vl, table, allowed, holidays=None, state_of=None, revenue
                                 "Hubs run a week": st.column_config.NumberColumn(
                                     format="%.0f", help="Sessions run that week (CRM, "
                                     "weekly Revenue export)"),
-                                "Students per hub": st.column_config.NumberColumn(
+                                "Students per session": st.column_config.NumberColumn(
                                     format="%.1f", help="Group sessions booked ÷ group hubs "
                                     "run (1:1 left out). Booked, not attended: actual is a "
                                     "little lower."),
