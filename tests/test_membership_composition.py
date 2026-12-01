@@ -290,6 +290,7 @@ def test_weekly_students_and_margin_per_session_from_sessions_run():
     # 16 sessions, 2 of them 1:1; 6 hubs run, 2 of them 1:1 -> 14 / 4 group students a hub
     assert m["Students per session"] == 3.5
     assert m["Margin per session"] == pytest.approx((708 - 6 * 37.90) / 6)   # per hub run
+    assert m["Margin per student-session"] == pytest.approx((708 - 6 * 37.90) / 16)  # per seat
     assert m["Target fill"] == 3.0                                    # 10 members
     # CRM students far from the members: not measured; margin uses hubs needed at target
     rev2 = rev.assign(**{"# Active Students": [30]})

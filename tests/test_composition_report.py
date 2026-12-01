@@ -112,7 +112,8 @@ def test_centre_tables():
     assert "own average price" in html
     assert not at.dataframe                                           # tables, then trends
     keys = [c.key for c in at.get("plotly_chart")]
-    assert "trend_c_Members" in keys and len(keys) == 1 + 7 + 3        # chart, trends, pies
+    assert "trend_c_Members" in keys and len(keys) == 1 + 8 + 3        # chart, trends, pies
+    assert "trend_c_Margin per student-session" in keys
     assert "trend_c_Margin per session" in keys                        # 8th: no sessions run
     caps = " ".join(c.value for c in at.caption)
     assert "**Students per session**: no sessions-run data" in caps
@@ -247,3 +248,6 @@ def test_group_overview_measured_hubs_from_sessions_run():
     need = 10 / 3.0                        # Beta: not measured, so hubs needed at target
     assert abs(mg.loc["Beta", "Margin per session"] - (244.97 - need * 37.90) / need) < 1e-6
     assert abs(mg.loc["Alpha", "Students per session"] - 23 / 6) < 1e-9
+    assert abs(mg.loc["Alpha", "Margin per student-session"] - (1400 - 8 * 37.90) / 25) < 1e-9
+    assert abs(mg.loc["Beta", "Margin per student-session"] -
+               (244.97 - need * 37.90) / 10) < 1e-6
