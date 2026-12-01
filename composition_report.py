@@ -78,6 +78,9 @@ HOW = f"""
 - **Students per session** (trends) = group sessions booked ÷ group study hubs run that week
   (CRM sessions run, 1:1 left out), only where the CRM's students match the members within
   20%. Dashed amber line: the target fill for the centre's size.
+- **Margin per student-session** (table and trends) = (fees − tutor cost of the study hubs
+  run, else needed at the target fill) ÷ sessions a week: the price per seat after its share
+  of the tutor. Low here but high margin per session = full hubs propping up a discount.
 - **Margin per session** (trends) = fees a week ÷ study hubs a week − tutor cost an hour: what
   each study hub run earns after its tutor. Uses the hubs run where measured, else the hubs
   needed at the target fill. AU only for now.
@@ -336,11 +339,13 @@ SPANS = {"Last 12 weeks": 12, "Last 26 weeks": 26, "Last 52 weeks": 52, "All upl
 TRENDS = [("Members", "{:,.0f}", ""), ("Total sessions/week", "{:,.0f}", ""),
           ("Sessions per member", "{:.2f}", ""), ("Students per session", "{:.1f}", ""),
           ("ARPM", "${:,.2f}", "$"), ("Revenue per session", "${:,.2f}", "$"),
+          ("Margin per student-session", "${:,.2f}", "$"),
           ("Margin per session", "${:,.2f}", "$"),
           ("Margin per member a week", "${:,.2f}", "$")]
 EMPTY_TREND = {"Students per session": "no sessions-run data for these weeks (or the CRM's "
                                         "students don't match the members).",
                "Margin per session": "no tutor rate set for this country yet.",
+               "Margin per student-session": "no tutor rate set for this country yet.",
                "Margin per member a week": "no tutor rate set for this country yet."}
 SIMILAR = 0.40       # typical line: centres within +/-40% of this centre's members that week
 MIX_COLOURS = {"1×": "#8fcfcf", "2×": "#1f9a9a", "3+": "#1f3b57", "1:1": "#e0a100"}
@@ -484,8 +489,9 @@ GROUP_VIEWS = {
     "Scheduling": ["Centre", "Country", "Members", "Total sessions/week",
                    "Sessions per member", "Target fill", "Hubs needed a week",
                    "Hubs run a week", "Students per session", "Extra hubs a week", "Check"],
-    "Margin": ["Centre", "Country", "Members", "Revenue per session", "Students per session",
-               "Tutor cost %", "Margin per session", "Margin per member a week"],
+    "Margin": ["Centre", "Country", "Members", "Revenue per session",
+               "Margin per student-session", "Students per session", "Tutor cost %",
+               "Margin per session", "Margin per member a week"],
 }
 
 
@@ -514,6 +520,11 @@ def _group(comp, week, vl, table, allowed, holidays=None, state_of=None, revenue
                                 subset=[c for c in ["% of RRP"] if c in show.columns]),
                  hide_index=True, width="stretch", key="comp_group",
                  column_config={"ARPM": money(), "Revenue per session": money(),
+                                "Margin per student-session": st.column_config.NumberColumn(
+                                    format="$%.2f", help="Price per seat after its share of "
+                                    "the tutor: (fees − tutor cost of the hubs run, else "
+                                    "needed at the target fill) ÷ sessions a week. Shows "
+                                    "discounting even when hubs are full"),
                                 "Margin per session": st.column_config.NumberColumn(
                                     format="$%.2f", help="What each study hub run earns after "
                                     "its tutor: fees a week ÷ hubs a week − tutor cost an "

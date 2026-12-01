@@ -450,6 +450,8 @@ def trend_measures(t):
         out["Students per session"] = t["Measured group sessions"] / h
         used = t["Hubs used"].where(t["Hubs used"] > 0)
         out["Margin per session"] = t["Margin on hubs"] / used        # per study hub run
+        out["Margin per student-session"] = t["Margin on hubs"] / \
+            t["Sessions"].where(t["Sessions"] > 0)                     # per seat
         out["Target fill"] = t["Measured group sessions"] / \
             t["Target group hubs"].where(t["Target group hubs"] > 0)
     for k in MIX:
@@ -507,6 +509,10 @@ def add_measured(t, revenue, week_end):
     rate = out["Country"].map(TUTOR_HOUR)
     value = out["ARPM"] * out["Members"]
     out["Margin per session"] = (value - used * rate) / used.where(used > 0)
+    # Margin per student-session: the price per seat after its share of the tutor, i.e.
+    # (fees - tutor cost of the hubs used) / sessions a week.
+    sess = out["Total sessions/week"]
+    out["Margin per student-session"] = (value - used * rate) / sess.where(sess > 0)
     return out
 
 
