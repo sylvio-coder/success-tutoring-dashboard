@@ -237,7 +237,13 @@ def test_group_overview_measured_hubs_from_sessions_run():
     g = at.dataframe[0].value.set_index("Centre")
     a = g.loc["Alpha"]                     # 25 sessions, 2 of them 1:1; 8 hubs run
     assert a["Hubs run a week"] == 8 and a["Check"] == ""
-    assert abs(a["Students per hub"] - 23 / 6) < 1e-9
+    assert abs(a["Students per session"] - 23 / 6) < 1e-9
     assert abs(a["Extra hubs a week"] - (8 - (23 / 3.0 + 2))) < 1e-9
     b = g.loc["Beta"]                      # 5 members vs 9 CRM students: data check
     assert pd.isna(b["Hubs run a week"]) and b["Check"] == "Members 5 vs CRM students 9"
+    at.radio(key="comp_group_view").set_value("Margin").run()
+    mg = at.dataframe[0].value.set_index("Centre")
+    assert abs(mg.loc["Alpha", "Margin per session"] - (1400 - 8 * 37.90) / 8) < 1e-9
+    need = 10 / 3.0                        # Beta: not measured, so hubs needed at target
+    assert abs(mg.loc["Beta", "Margin per session"] - (244.97 - need * 37.90) / need) < 1e-6
+    assert abs(mg.loc["Alpha", "Students per session"] - 23 / 6) < 1e-9

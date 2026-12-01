@@ -476,7 +476,7 @@ def measured(row, run):
     """Hubs run, students per hub and extra hubs vs the target, for one group_table row.
     run: (sessions run, active students) or None. Measured figures are None (and Check
     says why) where the Revenue row is missing or its students don't match the members."""
-    out = {"Hubs run a week": None, "Students per hub": None, "Extra hubs a week": None,
+    out = {"Hubs run a week": None, "Students per session": None, "Extra hubs a week": None,
            "Check": ""}
     if not run:
         out["Check"] = "No sessions-run data"
@@ -488,7 +488,7 @@ def measured(row, run):
         return out
     out["Hubs run a week"] = hubs
     if hubs > one:
-        out["Students per hub"] = (row["Total sessions/week"] - one) / (hubs - one)
+        out["Students per session"] = (row["Total sessions/week"] - one) / (hubs - one)
     out["Extra hubs a week"] = hubs - row["Hubs needed a week"]
     return out
 
@@ -500,7 +500,14 @@ def add_measured(t, revenue, week_end):
     runs = hubs_run(revenue, week_end)
     m = pd.DataFrame([measured(r, runs.get(r["Location"])) for _, r in t.iterrows()],
                      index=t.index)
-    return pd.concat([t, m], axis=1)
+    out = pd.concat([t, m], axis=1)
+    # Margin per session: what each study hub run earns after its tutor (hubs run where
+    # measured, else the hubs needed at the target fill). None without a tutor rate.
+    used = out["Hubs run a week"].fillna(out["Hubs needed a week"])
+    rate = out["Country"].map(TUTOR_HOUR)
+    value = out["ARPM"] * out["Members"]
+    out["Margin per session"] = (value - used * rate) / used.where(used > 0)
+    return out
 
 
 # ── Today vs ideal: where the money is ───────────────────────────────────────
